@@ -646,9 +646,34 @@
             }
         });
 
+        const origWindowOpen = window.open ? window.open.bind(window) : null;
+        window.open = function(url, target, features) {
+            if (url && /^(https?:|mailto:|tel:)/i.test(String(url))) {
+                const fullUrl = String(url);
+                copyText(fullUrl);
+                if (origWindowOpen) {
+                    // Rust tarafına da wl-copy için bildir (NewWindowResponse::Deny ile pencere açılmaz)
+                    try { origWindowOpen(fullUrl, target || '_blank', features); } catch (_) {}
+                }
+                return null;
+            }
+            return origWindowOpen ? origWindowOpen(url, target, features) : null;
+        };
+
         document.addEventListener('click', (e) => {
             if (!menu.contains(e.target)) {
                 hideMenu();
+            }
+            if (e.button === 0) {
+                const href = getExternalHref(e.target);
+                if (href) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    copyText(href);
+                    if (origWindowOpen) {
+                        try { origWindowOpen(href, '_blank', 'noopener,noreferrer'); } catch (_) {}
+                    }
+                }
             }
         }, true);
 

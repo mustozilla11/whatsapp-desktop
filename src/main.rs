@@ -7,10 +7,16 @@ use tauri::{
 };
 use tauri_utils::config::BackgroundThrottlingPolicy;
 
-fn open_in_browser(url: &str) {
+fn copy_to_clipboard(text: &str) {
     #[cfg(target_os = "linux")]
     {
-        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        if let Ok(mut child) = Command::new("wl-copy").stdin(Stdio::piped()).spawn() {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+        }
     }
 }
 
@@ -84,7 +90,7 @@ fn main() {
             })
             .on_new_window(|url, _features| {
                 if matches!(url.scheme(), "http" | "https" | "mailto" | "tel") {
-                    open_in_browser(url.as_str());
+                    copy_to_clipboard(url.as_str());
                     NewWindowResponse::Deny
                 } else {
                     NewWindowResponse::Allow
@@ -94,7 +100,7 @@ fn main() {
                 if is_internal_whatsapp_url(url) {
                     true
                 } else {
-                    open_in_browser(url.as_str());
+                    copy_to_clipboard(url.as_str());
                     false
                 }
             })
