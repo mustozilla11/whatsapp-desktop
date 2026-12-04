@@ -2,10 +2,32 @@ use tauri::{
     image::Image,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    webview::{PermissionKind, PermissionResponse},
+    webview::{NewWindowResponse, PermissionKind, PermissionResponse},
     Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_utils::config::BackgroundThrottlingPolicy;
+
+fn open_in_browser(url: &str) {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
+fn is_internal_whatsapp_url(url: &tauri::Url) -> bool {
+    match url.scheme() {
+        "http" | "https" => url
+            .host_str()
+            .map(|h| {
+                h == "whatsapp.com"
+                    || h.ends_with(".whatsapp.com")
+                    || h == "whatsapp.net"
+                    || h.ends_with(".whatsapp.net")
+            })
+            .unwrap_or(false),
+        _ => true,
+    }
+}
 
 fn main() {
     // Enable zero-copy GPU DMA-BUF & multi-threaded Skia GPU painting on primary Intel Iris Xe (i915)
@@ -60,6 +82,22 @@ fn main() {
                 PermissionKind::Notifications => PermissionResponse::Allow,
                 _ => PermissionResponse::Allow,
             })
+            .on_new_window(|url, _features| {
+                if matches!(url.scheme(), "http" | "https" | "mailto" | "tel") {
+                    open_in_browser(url.as_str());
+                    NewWindowResponse::Deny
+                } else {
+                    NewWindowResponse::Allow
+                }
+            })
+            .on_navigation(|url| {
+                if is_internal_whatsapp_url(url) {
+                    true
+                } else {
+                    open_in_browser(url.as_str());
+                    false
+                }
+            })
             .on_document_title_changed(|_window, new_title| {
                 if new_title.starts_with("__WA_NOTIF__:") {
                     let sender = new_title["__WA_NOTIF__:".len()..].trim();
@@ -93,7 +131,6 @@ fn main() {
 
                     if let Some(settings) = wv.settings() {
                         settings.set_enable_webgl(true);
-                        settings.set_enable_accelerated_2d_canvas(true);
                         settings.set_enable_page_cache(true);
                         settings.set_enable_smooth_scrolling(true);
                         settings.set_enable_media_capabilities(true);

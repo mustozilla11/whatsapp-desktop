@@ -428,9 +428,245 @@
         }
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', createOverlay);
-    } else {
+    // === 3. TARAYICI LİNK ÖZELLİKLERİ (Önizleme, Sağ Tık Menü, Kopyalama) ===
+    function initBrowserLinkFeatures() {
+        if (document.getElementById('wa-link-preview')) return;
+
+        const linkStyle = document.createElement('style');
+        linkStyle.id = 'wa-link-browser-style';
+        linkStyle.textContent = `
+            #wa-link-preview {
+                position: fixed;
+                bottom: 10px;
+                left: 10px;
+                max-width: 65vw;
+                background: rgba(32, 44, 51, 0.96);
+                color: #d1d7db;
+                border: 1px solid #2a3942;
+                border-radius: 6px;
+                padding: 5px 10px;
+                font-size: 12px;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                z-index: 2147483640;
+                pointer-events: none;
+                box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+                display: none;
+            }
+            #wa-link-menu {
+                position: fixed;
+                background: #233138;
+                border: 1px solid #2a3942;
+                border-radius: 8px;
+                padding: 6px 0;
+                min-width: 205px;
+                box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55);
+                z-index: 2147483645;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+                display: none;
+                user-select: none;
+            }
+            .wa-link-menu-url {
+                padding: 6px 14px;
+                font-size: 11px;
+                color: #8696a0;
+                max-width: 280px;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                border-bottom: 1px solid #2a3942;
+                margin-bottom: 4px;
+            }
+            .wa-link-menu-item {
+                padding: 9px 14px;
+                font-size: 13px;
+                color: #e9edef;
+                cursor: pointer;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                transition: background 0.12s;
+            }
+            .wa-link-menu-item:hover {
+                background: #182229;
+            }
+            #wa-link-toast {
+                position: fixed;
+                bottom: 24px;
+                left: 50%;
+                transform: translateX(-50%);
+                background: #00a884;
+                color: #111b21;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 8px 16px;
+                border-radius: 20px;
+                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+                z-index: 2147483646;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+                display: none;
+                pointer-events: none;
+            }
+        `;
+        document.documentElement.appendChild(linkStyle);
+
+        const preview = document.createElement('div');
+        preview.id = 'wa-link-preview';
+        document.documentElement.appendChild(preview);
+
+        const menu = document.createElement('div');
+        menu.id = 'wa-link-menu';
+        menu.innerHTML = `
+            <div class="wa-link-menu-url" id="wa-link-menu-url"></div>
+            <div class="wa-link-menu-item" id="wa-link-open">🌐 Tarayıcıda Aç</div>
+            <div class="wa-link-menu-item" id="wa-link-copy">📋 Bağlantıyı Kopyala</div>
+        `;
+        document.documentElement.appendChild(menu);
+
+        const toast = document.createElement('div');
+        toast.id = 'wa-link-toast';
+        toast.textContent = '✓ Bağlantı kopyalandı';
+        document.documentElement.appendChild(toast);
+
+        const menuUrlEl = menu.querySelector('#wa-link-menu-url');
+        const openBtn = menu.querySelector('#wa-link-open');
+        const copyBtn = menu.querySelector('#wa-link-copy');
+
+        let activeHref = '';
+        let toastTimer = null;
+
+        function getExternalHref(target) {
+            if (!target || !target.closest) return null;
+            if (target.closest('#wa-desktop-lock-root') || target.closest('#wa-link-menu')) return null;
+            const a = target.closest('a[href]');
+            if (!a) return null;
+            const href = a.href || a.getAttribute('href') || '';
+            if (/^(https?:|mailto:|tel:)/i.test(href)) {
+                return href;
+            }
+            return null;
+        }
+
+        function showToast(msg) {
+            toast.textContent = msg;
+            toast.style.display = 'block';
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.style.display = 'none';
+            }, 1800);
+        }
+
+        function copyText(text) {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(() => {
+                    showToast('✓ Bağlantı kopyalandı');
+                }).catch(() => {
+                    fallbackCopy(text);
+                });
+            } else {
+                fallbackCopy(text);
+            }
+        }
+
+        function fallbackCopy(text) {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.left = '-9999px';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+                showToast('✓ Bağlantı kopyalandı');
+            } catch (err) {
+                showToast('Kopyalanamadı');
+            }
+        }
+
+        function hideMenu() {
+            menu.style.display = 'none';
+            activeHref = '';
+        }
+
+        document.addEventListener('mouseover', (e) => {
+            const href = getExternalHref(e.target);
+            if (href) {
+                preview.textContent = href;
+                preview.style.display = 'block';
+            } else {
+                preview.style.display = 'none';
+            }
+        }, true);
+
+        document.addEventListener('mouseout', (e) => {
+            if (!e.relatedTarget || !getExternalHref(e.relatedTarget)) {
+                preview.style.display = 'none';
+            }
+        }, true);
+
+        document.addEventListener('contextmenu', (e) => {
+            const href = getExternalHref(e.target);
+            if (!href) {
+                hideMenu();
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            activeHref = href;
+            menuUrlEl.textContent = href;
+            menu.style.display = 'block';
+
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            const rect = menu.getBoundingClientRect();
+            const left = Math.min(e.clientX, Math.max(8, vw - rect.width - 8));
+            const top = Math.min(e.clientY, Math.max(8, vh - rect.height - 8));
+            menu.style.left = left + 'px';
+            menu.style.top = top + 'px';
+        }, true);
+
+        openBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const url = activeHref;
+            hideMenu();
+            if (url) {
+                window.open(url, '_blank', 'noopener,noreferrer');
+            }
+        });
+
+        copyBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const url = activeHref;
+            hideMenu();
+            if (url) {
+                copyText(url);
+            }
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!menu.contains(e.target)) {
+                hideMenu();
+            }
+        }, true);
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                hideMenu();
+            }
+        }, true);
+    }
+
+    function initAll() {
         createOverlay();
+        initBrowserLinkFeatures();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initAll);
+    } else {
+        initAll();
     }
 })();
